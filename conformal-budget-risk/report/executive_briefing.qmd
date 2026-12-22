@@ -1,0 +1,160 @@
+---
+title: "Conformal Budget Risk Corridors"
+subtitle: "Distribution-Free Adaptive Conformal Inference (ACI) for FP&A Cash Planning"
+author: "Alexander Van Voorhis, MBA, MS Data Analytics"
+institute: "U.S. Census EITS Panel (2018-01 to 2026-10)"
+date: 12-22-2026
+format:
+  beamer:
+    theme: Madrid
+    colortheme: seahorse
+    aspectratio: 169
+    fontsize: 10pt
+    slide-level: 2
+    header-includes: |
+      \usepackage{booktabs}
+      \definecolor{fpanavy}{HTML}{0F172A}
+      \definecolor{fpablue}{HTML}{1D4ED8}
+      \setbeamercolor{structure}{fg=fpanavy}
+      \setbeamercolor{title}{bg=fpanavy,fg=white}
+      \setbeamercolor{frametitle}{bg=fpanavy,fg=white}
+      \setbeamercolor{palette primary}{bg=fpanavy,fg=white}
+      \setbeamercolor{palette secondary}{bg=fpablue,fg=white}
+      \setbeamercolor{palette tertiary}{bg=fpanavy,fg=white}
+      \setbeamertemplate{navigation symbols}{}
+      \AtBeginDocument{\author[Alexander Van Voorhis]{Alexander Van Voorhis, MBA, MS Data Analytics}\institute[Census EITS]{U.S. Census EITS Panel (2018-01 to 2026-10)}}
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(tidyverse)
+library(knitr)
+
+cov_tbl    <- read_csv("../artifacts/coverage_width_summary.csv", show_col_types = FALSE)
+regime_tbl <- read_csv("../artifacts/shock_vs_calm_summary.csv", show_col_types = FALSE)
+gamma_tbl  <- read_csv("../artifacts/gamma_sensitivity.csv", show_col_types = FALSE)
+cash_tbl   <- read_csv("../artifacts/cash_corridor_sizing.csv", show_col_types = FALSE)
+
+get_val <- function(df, ..., col) {
+  df |> filter(...) |> pull({{ col }}) |> first()
+}
+
+ets_calm_90        <- get_val(regime_tbl, nominal_level == 90, regime == "Calm", method == "Parametric_ETS", col = cov_pct)
+ets_shock_90       <- get_val(regime_tbl, nominal_level == 90, regime == "Acute_Shock", method == "Parametric_ETS", col = cov_pct)
+ets_h12_shock      <- get_val(cov_tbl, nominal_level == 90, h == 12, method == "Parametric_ETS", col = shock_cov_pct)
+
+aci05_h1_calm_cov  <- get_val(cash_tbl, h == 1, regime == "Calm", method == "ACI_g0.05", col = cov_pct)
+aci05_h1_calm_buf  <- get_val(cash_tbl, h == 1, regime == "Calm", method == "ACI_g0.05", col = buffer_per_100m_usd_m)
+ets_h1_calm_buf    <- get_val(cash_tbl, h == 1, regime == "Calm", method == "Parametric_ETS", col = buffer_per_100m_usd_m)
+aci05_h1_shock_cov <- get_val(cash_tbl, h == 1, regime == "Acute_Shock", method == "ACI_g0.05", col = cov_pct)
+ets_h1_shock_cov   <- get_val(cash_tbl, h == 1, regime == "Acute_Shock", method == "Parametric_ETS", col = cov_pct)
+
+g01_sd <- get_val(gamma_tbl, nominal_level == 90, method == "ACI_g0.01", col = sd_width_pct)
+g05_sd <- get_val(gamma_tbl, nominal_level == 90, method == "ACI_g0.05", col = sd_width_pct)
+g10_sd <- get_val(gamma_tbl, nominal_level == 90, method == "ACI_g0.10", col = sd_width_pct)
+rc_sd  <- get_val(gamma_tbl, nominal_level == 90, method == "Rolling_Conformal", col = sd_width_pct)
+```
+
+## Executive Summary & Causal ACI Architecture
+
+:::: {.columns}
+
+::: {.column width="49%"}
+**The FP&A Governance Problem**
+
+- Standard Gaussian ETS intervals assume stationary errors and silently fail during structural breaks.
+- On the 106-month Census EITS panel (Retail SA, Wholesale SA, Retail NSA), 90% Parametric ETS drops from **`r sprintf("%.1f%%", ets_calm_90)`** (Calm) to **`r sprintf("%.1f%%", ets_shock_90)`** (Acute Shock) and **`r sprintf("%.1f%%", ets_h12_shock)`** at $h=12$.
+- **Calm Efficiency:** At $h=1$, `ACI (g = 0.05)` holds **`r sprintf("%.1f%%", aci05_h1_calm_cov)`** coverage while cutting cash reserves from **\$`r sprintf("%.2f", ets_h1_calm_buf)`M** to **\$`r sprintf("%.2f", aci05_h1_calm_buf)`M** per \$100M revenue.
+- **Shock Defense:** At $h=1$ Acute Shock, `ACI (g = 0.05)` lifts coverage from **`r sprintf("%.1f%%", ets_h1_shock_cov)`** to **`r sprintf("%.1f%%", aci05_h1_shock_cov)`**.
+:::
+
+::: {.column width="49%"}
+**Distribution-Free Multi-Horizon Setup**
+
+- **Strictly Frequentist:** Zero Gaussian assumptions, zero Bayesian priors; log-damped ETS provides positive-domain point forecasts.
+- **Zero Look-Ahead:** At origin $t$, only matured errors ($s + h \le t$) enter the $W = 24$ trailing window of relative scores $s_i = |y_i - \hat{y}_i| / \hat{y}_i$.
+- **Online ACI Feedback:**
+  $$\alpha_{t+1} = \mathrm{clip}\!\big(\alpha_t + \gamma(\alpha - \mathrm{err}_t),\; 0,\; 0.99\big)$$
+  with bounded finite-tail cap ($1.25 \times \max s_i$) when $\alpha_t < \frac{1}{W+1}$.
+- **Proper Scoring:** Evaluated by Empirical Coverage, Buffer Width, and Winkler Score across $h \in \{1,3,6,12\}$.
+:::
+
+::::
+
+## Parametric Breakdown vs. Adaptive Conformal Expansion
+
+![](../artifacts/fig1_shock_fan_chart.png){height="2.1in" fig-align="center"}
+
+\vspace{2pt}
+\footnotesize
+- **Breach Reduction:** Parametric ETS repeatedly under-covers the 2020--2022 regime shift; ACI detects realized misses and expands corridors automatically.
+- **Operational Caveat:** When $\alpha_t$ falls below $1/(W+1)$, ACI snaps to the single largest trailing error (`2020 Apr`) until it exits the 24-month window.
+
+## Multi-Horizon Rolling Coverage & Causal Maturity Lag
+
+![](../artifacts/fig2_rolling_coverage.png){height="2.1in" fig-align="center"}
+
+\vspace{2pt}
+\footnotesize
+- **Operational Horizons ($h = 1, 3$):** Fast error feedback lets Rolling Conformal and ACI recover back near the 90% nominal line during the shock.
+- **Strategic Horizons ($h = 6, 12$):** Strictly causal execution cannot observe an $h$-step miss until $h$ months later---imposing a hard physical lag on any online method.
+
+## Coverage vs. Sharpness Frontier (h = 1 & h = 3)
+
+![](../artifacts/fig3_coverage_vs_width.png){height="2.1in" fig-align="center"}
+
+\vspace{2pt}
+\footnotesize
+- **Calm Regime:** ACI sits tightly on the 80%/90% dashed targets with narrower corridors than over-conservative Parametric ETS, freeing idle working capital.
+- **Acute Shock:** Parametric ETS falls deep below target; Rolling Conformal and ACI restore coverage at a transparent width trade-off.
+
+## Online Step-Size (Gamma) Dynamics & Band Stability
+
+![](../artifacts/fig4_gamma_sensitivity.png){height="2.05in" fig-align="center"}
+
+\vspace{2pt}
+\footnotesize
+- **Responsiveness vs. Volatility (90% Pooled Width SD):** Rolling Conformal (`r sprintf("%.1f%%", rc_sd)`) vs. ACI $\gamma = 0.01$ (`r sprintf("%.1f%%", g01_sd)`), $\gamma = 0.05$ (`r sprintf("%.1f%%", g05_sd)`), and $\gamma = 0.10$ (`r sprintf("%.1f%%", g10_sd)`).
+- **Tuning Takeaway:** $\gamma = 0.01$ recovers slowly after shocks; $\gamma = 0.05$ balances nominal Calm calibration and shock reaction; $\gamma = 0.10$ tightens fastest but oscillates slightly below nominal in Calm.
+
+## FP&A Cash Corridor Sizing & Governance Policy
+
+\scriptsize
+```{r cash-table}
+cash_wide <- cash_tbl |>
+  select(h, regime, method_label, cov_pct, buffer_per_100m_usd_m, winkler_pct) |>
+  pivot_wider(
+    names_from  = regime,
+    values_from = c(cov_pct, buffer_per_100m_usd_m, winkler_pct)
+  ) |>
+  mutate(method_label = factor(method_label, levels = c("Parametric ETS", "Rolling Conformal", "ACI (g = 0.01)", "ACI (g = 0.05)", "ACI (g = 0.10)"))) |>
+  arrange(h, method_label) |>
+  transmute(
+    `h`          = paste0(h, "m"),
+    `Method`     = as.character(method_label),
+    `Calm Cov`   = paste0(sprintf("%.1f", cov_pct_Calm), "%"),
+    `Calm Buf`   = paste0("$", sprintf("%.2f", buffer_per_100m_usd_m_Calm), "M"),
+    `Calm Wink`  = sprintf("%.1f", winkler_pct_Calm),
+    `Shock Cov`  = paste0(sprintf("%.1f", cov_pct_Acute_Shock), "%"),
+    `Shock Buf`  = paste0("$", sprintf("%.2f", buffer_per_100m_usd_m_Acute_Shock), "M"),
+    `Shock Wink` = sprintf("%.1f", winkler_pct_Acute_Shock)
+  )
+
+kable(
+  cash_wide,
+  format   = "latex",
+  booktabs = TRUE,
+  align    = "llrrrrrr"
+)
+```
+\normalsize
+
+\vspace{3pt}
+\footnotesize
+- **Next-Month Treasury ($h = 1$):** Deploy `ACI (g = 0.05)`---hits 90.7% Calm / 90.3% Shock coverage while reducing Calm cash reserves by 23% (\$2.98M vs. \$3.89M per \$100M monthly revenue) and beating ETS on Calm Winkler (9.1 vs. 10.3).
+- **Quarterly Liquidity ($h = 3$):** Pair `ACI (g = 0.05)` in Calm (\$5.21M buffer, 89.8% cov) with a **winsorized/capped outlier ceiling** or `Rolling Conformal` (\$18.4M shock buffer) to prevent single-month COVID outliers from over-reserving cash.
+- **Annual Budgeting ($h = 12$):** Causal feedback lags 12 months by definition; pair conformal bands with executive scenario stress-testing rather than relying on pure trailing quantiles.
+
