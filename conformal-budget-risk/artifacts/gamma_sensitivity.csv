@@ -1,9 +1,0 @@
-nominal_level,method,method_label,gamma_val,overall_cov_pct,shock_cov_pct,calm_cov_pct,mean_width_pct,sd_width_pct,sd_alpha_t,mean_winkler_pct
-80,Rolling_Conformal,Rolling Conformal,0,74.9,55.9,80.5,11.6,9.8,0,26.51
-80,ACI_g0.01,ACI (g = 0.01),0.01,77.3,60.8,82.1,28.5,94.7,0.047,41.92
-80,ACI_g0.05,ACI (g = 0.05),0.05,75.1,69.1,76.8,39,114.3,0.109,50.87
-80,ACI_g0.10,ACI (g = 0.10),0.1,72.7,68.4,74,30.6,100.5,0.173,43.44
-90,Rolling_Conformal,Rolling Conformal,0,84.8,72.2,88.5,19.5,16.5,0,39.37
-90,ACI_g0.01,ACI (g = 0.01),0.01,87.2,82.3,88.6,61.8,137.2,0.033,76.85
-90,ACI_g0.05,ACI (g = 0.05),0.05,84.7,81.6,85.7,52.4,118.3,0.07,68.49
-90,ACI_g0.10,ACI (g = 0.10),0.1,82,80.2,82.5,37,94.3,0.115,55.23
